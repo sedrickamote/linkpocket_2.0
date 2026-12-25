@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AMBATUBAZZ_EASE } from './motion/Stagger';
 
 interface TopbarProps {
+  userEmail: string;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -13,6 +14,7 @@ interface TopbarProps {
 }
 
 export function Topbar({
+  userEmail,
   searchQuery,
   onSearchChange,
   searchInputRef,
@@ -130,8 +132,10 @@ export function Topbar({
                 className="glass-surface absolute top-[calc(100%+10px)] right-0 z-30 w-[208px] origin-top-right rounded-[13px] border border-border bg-surface p-2 text-primary"
               >
                 <div className="grid gap-[0.18rem] px-[0.6rem] pt-[0.55rem] pb-[0.7rem]">
-                  <span className="text-[0.72rem] text-secondary">Workspace</span>
-                  <strong className="text-[0.86rem] font-semibold">Personal</strong>
+                  <span className="text-[0.72rem] text-secondary">Signed in as</span>
+                  <strong className="truncate text-[0.82rem] font-semibold" title={userEmail}>
+                    {userEmail}
+                  </strong>
                 </div>
                 <button
                   type="button"

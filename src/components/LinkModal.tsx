@@ -7,8 +7,9 @@ import { AMBATUBAZZ_EASE } from './motion/Stagger';
 interface LinkModalProps {
   isOpen: boolean;
   editingLink: LinkItem | null;
+  isSubmitting?: boolean;
   onClose: () => void;
-  onSubmit: (values: LinkFormValues) => void;
+  onSubmit: (values: LinkFormValues) => void | Promise<void>;
 }
 
 const EMPTY_VALUES: LinkFormValues = {
@@ -18,7 +19,13 @@ const EMPTY_VALUES: LinkFormValues = {
   description: '',
 };
 
-export function LinkModal({ isOpen, editingLink, onClose, onSubmit }: LinkModalProps) {
+export function LinkModal({
+  isOpen,
+  editingLink,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: LinkModalProps) {
   const [values, setValues] = useState<LinkFormValues>(EMPTY_VALUES);
   const urlInputRef = useRef<HTMLInputElement>(null);
 
@@ -172,9 +179,14 @@ export function LinkModal({ isOpen, editingLink, onClose, onSubmit }: LinkModalP
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-[10px] bg-accent px-4 text-[0.875rem] font-semibold text-white shadow-[0_2px_5px_rgba(0,122,255,0.18)] transition-all hover:bg-accent-hover active:scale-[0.97]"
+                  disabled={isSubmitting}
+                  className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-[10px] bg-accent px-4 text-[0.875rem] font-semibold text-white shadow-[0_2px_5px_rgba(0,122,255,0.18)] transition-all hover:bg-accent-hover active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {editingLink ? 'Save Changes' : 'Save Link'}
+                  {isSubmitting
+                    ? 'Saving...'
+                    : editingLink
+                      ? 'Save Changes'
+                      : 'Save Link'}
                 </button>
               </div>
             </form>

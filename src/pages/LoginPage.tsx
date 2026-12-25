@@ -3,16 +3,23 @@ import { Link2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AMBATUBAZZ_EASE } from '../components/motion/Stagger';
+import { ApiError, authApi } from '../lib/api';
+import type { AuthUser } from '../types/link';
 
 type AuthMode = 'login' | 'signup';
 
-export function LoginPage() {
+interface LoginPageProps {
+  onAuthSuccess: (user: AuthUser) => void;
+}
+
+export function LoginPage({ onAuthSuccess }: LoginPageProps) {
   const navigate = useNavigate();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -24,14 +31,35 @@ export function LoginPage() {
     setError(null);
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (mode === 'signup' && password !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
+
+    if (mode === 'signup') {
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
     }
+
     setError(null);
-    navigate('/dashboard');
+    setIsSubmitting(true);
+
+    try {
+      const { user } =
+        mode === 'login'
+          ? await authApi.login(email, password)
+          : await authApi.register(email, password);
+      onAuthSuccess(user);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -61,6 +89,7 @@ export function LoginPage() {
         <div className="mb-6 grid grid-cols-2 rounded-[12px] border border-border bg-subtle p-1">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() => handleModeChange('login')}
             className={`cursor-pointer rounded-[9px] py-[0.45rem] text-sm font-medium transition-all ${
               mode === 'login'
@@ -72,6 +101,7 @@ export function LoginPage() {
           </button>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() => handleModeChange('signup')}
             className={`cursor-pointer rounded-[9px] py-[0.45rem] text-sm font-medium transition-all ${
               mode === 'signup'
@@ -92,6 +122,7 @@ export function LoginPage() {
               id="email"
               type="email"
               required
+              autoComplete="email"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -108,6 +139,8 @@ export function LoginPage() {
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 required
+                minLength={mode === 'signup' ? 8 : undefined}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -134,6 +167,9 @@ export function LoginPage() {
               <input
                 id="confirm-password"
                 type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                autoComplete="new-password"
                 placeholder="••••••••"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -143,16 +179,26 @@ export function LoginPage() {
           )}
 
           {error && (
-            <p className="mb-4 rounded-[10px] border border-[#fee2e2] bg-[#fef2f2] px-3 py-2 text-xs text-[#dc2626] dark:border-[#dc2626]/30 dark:bg-[#dc2626]/10 dark:text-[#f87171]">
+            <p
+              role="alert"
+              className="mb-4 rounded-[10px] border border-[#fee2e2] bg-[#fef2f2] px-3 py-2 text-xs text-[#dc2626] dark:border-[#dc2626]/30 dark:bg-[#dc2626]/10 dark:text-[#f87171]"
+            >
               {error}
             </p>
           )}
 
           <button
             type="submit"
-            className="w-full cursor-pointer rounded-[12px] bg-accent px-4 py-[0.7rem] text-sm font-medium text-white shadow-[0_2px_10px_rgba(0,113,227,0.25)] transition-all hover:bg-accent-hover active:scale-[0.99]"
+            disabled={isSubmitting}
+            className="w-full cursor-pointer rounded-[12px] bg-accent px-4 py-[0.7rem] text-sm font-medium text-white shadow-[0_2px_10px_rgba(0,113,227,0.25)] transition-all hover:bg-accent-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {mode === 'login' ? 'Log In' : 'Create Account'}
+            {isSubmitting
+              ? mode === 'login'
+                ? 'Logging in...'
+                : 'Creating account...'
+              : mode === 'login'
+                ? 'Log In'
+                : 'Create Account'}
           </button>
         </form>
       </motion.div>

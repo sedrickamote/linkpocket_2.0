@@ -1,3 +1,9 @@
+export interface AuthUser {
+  id: string;
+  email: string;
+  createdAt?: string;
+}
+
 export interface LinkItem {
   id: string;
   title: string;
@@ -6,6 +12,8 @@ export interface LinkItem {
   description?: string;
   isFavorite: boolean;
   isUnread: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type FilterType = 'all' | 'favorites' | 'unread';

@@ -6,11 +6,18 @@ import type { LinkItem } from '../types/link';
 interface LinkCardProps {
   link: LinkItem;
   onToggleFavorite: (id: string) => void;
+  onToggleUnread: (id: string) => void;
   onEdit: (link: LinkItem) => void;
   onDelete: (link: LinkItem) => void;
 }
 
-export function LinkCard({ link, onToggleFavorite, onEdit, onDelete }: LinkCardProps) {
+export function LinkCard({
+  link,
+  onToggleFavorite,
+  onToggleUnread,
+  onEdit,
+  onDelete,
+}: LinkCardProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
   const domain = getDomain(link.url);
@@ -146,15 +153,18 @@ export function LinkCard({ link, onToggleFavorite, onEdit, onDelete }: LinkCardP
               {link.tag}
             </span>
           )}
-          <span
-            className={`rounded-full px-2 py-1 text-[0.7rem] font-medium ${
+          <button
+            type="button"
+            onClick={() => onToggleUnread(link.id)}
+            title="Toggle read status"
+            className={`cursor-pointer rounded-full px-2 py-1 text-[0.7rem] font-medium transition-opacity hover:opacity-80 ${
               link.isUnread
                 ? 'bg-[rgba(245,158,11,0.12)] text-[#b76e00]'
                 : 'bg-[rgba(34,197,94,0.11)] text-[#16834a]'
             }`}
           >
             {link.isUnread ? 'Unread' : 'Read'}
-          </span>
+          </button>
         </div>
 
         <a

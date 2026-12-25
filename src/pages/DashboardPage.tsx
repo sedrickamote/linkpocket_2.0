@@ -9,8 +9,10 @@ import { StatsGrid } from '../components/StatsGrid';
 import { ToastRegion } from '../components/ToastRegion';
 import { Topbar } from '../components/Topbar';
 import { StaggerContainer, StaggerItem } from '../components/motion/Stagger';
-import { INITIAL_LINKS, normalizeUrl } from '../data/initialLinks';
+import { normalizeUrl } from '../data/initialLinks';
+import { ApiError, authApi, linksApi } from '../lib/api';
 import type {
+  AuthUser,
   ConfirmOptions,
   FilterType,
   LinkFormValues,
@@ -21,6 +23,8 @@ import type {
 } from '../types/link';
 
 interface DashboardPageProps {
+  user: AuthUser;
+  onSignedOut: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -42,9 +46,16 @@ const FILTER_PILLS: { id: FilterType; label: string }[] = [
   { id: 'unread', label: 'Unread' },
 ];
 
-export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
+export function DashboardPage({
+  user,
+  onSignedOut,
+  isDark,
+  onToggleTheme,
+}: DashboardPageProps) {
   const navigate = useNavigate();
-  const [links, setLinks] = useState<LinkItem[]>(INITIAL_LINKS);
+  const [links, setLinks] = useState<LinkItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,6 +110,40 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
     },
     [dismissToast]
   );
+
+  const handleApiError = useCallback(
+    (err: unknown, fallbackTitle: string) => {
+      if (err instanceof ApiError && err.status === 401) {
+        onSignedOut();
+        navigate('/', { replace: true });
+        return;
+      }
+      const message = err instanceof ApiError ? err.message : 'Unexpected server error.';
+      showToast(fallbackTitle, message, 'danger');
+    },
+    [navigate, onSignedOut, showToast]
+  );
+
+  useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+
+    linksApi
+      .list()
+      .then(({ links: loadedLinks }) => {
+        if (active) setLinks(loadedLinks);
+      })
+      .catch((err) => {
+        if (active) handleApiError(err, 'Failed to load links');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [handleApiError]);
 
   const requestConfirmation = useCallback((options: ConfirmOptions): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -164,43 +209,73 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
     setIsModalOpen(true);
   };
 
-  const handleModalSubmit = (values: LinkFormValues) => {
-    const url = normalizeUrl(values.url);
-    const nextTitle = values.title.trim() || url;
-    const tag = values.tag.trim() || undefined;
-    const description = values.description.trim() || undefined;
+  const handleModalSubmit = async (values: LinkFormValues) => {
+    const payload: LinkFormValues = {
+      url: normalizeUrl(values.url),
+      title: values.title.trim(),
+      tag: values.tag.trim(),
+      description: values.description.trim(),
+    };
 
-    if (editingLink) {
-      setLinks((prev) =>
-        prev.map((item) =>
-          item.id === editingLink.id
-            ? { ...item, title: nextTitle, url, tag, description }
-            : item
-        )
-      );
-      showToast('Link updated', `${nextTitle} was saved.`);
-    } else {
-      const newLink: LinkItem = {
-        id: String(Date.now()),
-        title: nextTitle,
-        url,
-        tag,
-        description,
-        isFavorite: false,
-        isUnread: true,
-      };
-      setLinks((prev) => [newLink, ...prev]);
-      showToast('Link created', `${nextTitle} was added to your library.`);
+    setIsSaving(true);
+    try {
+      if (editingLink) {
+        const { link: updated } = await linksApi.update(editingLink.id, payload);
+        setLinks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        showToast('Link updated', `${updated.title} was saved.`);
+      } else {
+        const { link: created } = await linksApi.create(payload);
+        setLinks((prev) => [created, ...prev]);
+        showToast('Link created', `${created.title} was added to your library.`);
+      }
+
+      setEditingLink(null);
+      setIsModalOpen(false);
+    } catch (err) {
+      handleApiError(err, editingLink ? 'Could not update link' : 'Could not save link');
+    } finally {
+      setIsSaving(false);
     }
-
-    setEditingLink(null);
-    setIsModalOpen(false);
   };
 
-  const handleToggleFavorite = (id: string) => {
+  const handleToggleFavorite = async (id: string) => {
+    const target = links.find((item) => item.id === id);
+    if (!target) return;
+
+    const nextFavorite = !target.isFavorite;
     setLinks((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, isFavorite: !item.isFavorite } : item))
+      prev.map((item) => (item.id === id ? { ...item, isFavorite: nextFavorite } : item))
     );
+
+    try {
+      const { link: updated } = await linksApi.toggleFavorite(id, nextFavorite);
+      setLinks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setLinks((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, isFavorite: target.isFavorite } : item))
+      );
+      handleApiError(err, 'Could not update favorite');
+    }
+  };
+
+  const handleToggleUnread = async (id: string) => {
+    const target = links.find((item) => item.id === id);
+    if (!target) return;
+
+    const nextUnread = !target.isUnread;
+    setLinks((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, isUnread: nextUnread } : item))
+    );
+
+    try {
+      const { link: updated } = await linksApi.toggleUnread(id, nextUnread);
+      setLinks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setLinks((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, isUnread: target.isUnread } : item))
+      );
+      handleApiError(err, 'Could not update read status');
+    }
   };
 
   const handleDeleteLink = async (link: LinkItem) => {
@@ -211,8 +286,13 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
     });
     if (!confirmed) return;
 
-    setLinks((prev) => prev.filter((item) => item.id !== link.id));
-    showToast('Link deleted', `${link.title} was removed.`, 'danger');
+    try {
+      await linksApi.remove(link.id);
+      setLinks((prev) => prev.filter((item) => item.id !== link.id));
+      showToast('Link deleted', `${link.title} was removed.`, 'danger');
+    } catch (err) {
+      handleApiError(err, 'Could not delete link');
+    }
   };
 
   const handleSignOut = async () => {
@@ -221,7 +301,15 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
       message: 'You will be returned to the sign-in screen.',
       acceptLabel: 'Sign out',
     });
-    if (confirmed) navigate('/');
+    if (!confirmed) return;
+
+    try {
+      await authApi.logout();
+    } catch {
+      // Clear local session state even if the cookie was already expired.
+    }
+    onSignedOut();
+    navigate('/', { replace: true });
   };
 
   const viewTitle = selectedTag || FILTER_TITLES[activeFilter];
@@ -243,6 +331,7 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
+          userEmail={user.email}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchInputRef={searchInputRef}
@@ -362,12 +451,21 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
 
             {/* Stage 4: Links Surface (no per-card StaggerItem to avoid layout jitter) */}
             <StaggerItem>
-              {filteredLinks.length === 0 ? (
+              {isLoading ? (
                 <div
                   style={{ boxShadow: 'var(--shadow-card)' }}
                   className="rounded-[15px] border border-border bg-surface p-12 text-center text-secondary"
                 >
-                  No links found.
+                  Loading your links...
+                </div>
+              ) : filteredLinks.length === 0 ? (
+                <div
+                  style={{ boxShadow: 'var(--shadow-card)' }}
+                  className="rounded-[15px] border border-border bg-surface p-12 text-center text-secondary"
+                >
+                  {links.length === 0
+                    ? 'No links saved yet. Click "Add Link" to save your first bookmark.'
+                    : 'No links found.'}
                 </div>
               ) : (
                 <div
@@ -382,6 +480,7 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
                       key={link.id}
                       link={link}
                       onToggleFavorite={handleToggleFavorite}
+                      onToggleUnread={handleToggleUnread}
                       onEdit={handleOpenEdit}
                       onDelete={handleDeleteLink}
                     />
@@ -398,6 +497,7 @@ export function DashboardPage({ isDark, onToggleTheme }: DashboardPageProps) {
       <LinkModal
         isOpen={isModalOpen}
         editingLink={editingLink}
+        isSubmitting={isSaving}
         onClose={() => {
           setIsModalOpen(false);
           setEditingLink(null);
